@@ -23,6 +23,16 @@
 
 import { loadAndroidPublisher, parseCommonArgs, fail } from "./play-lib.mjs";
 
+// Numeric per-component compare, highest first ("1.11" sorts above "1.9").
+function compareVersionsDesc(a, b) {
+  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pb[i] ?? 0) - (pa[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
 const { args, packageName, serviceAccount, json } = parseCommonArgs(process.argv.slice(2));
 
 const androidpublisher = await loadAndroidPublisher(serviceAccount);
@@ -33,6 +43,7 @@ try {
   editId = edit.data.id;
 
   const byTrack = {};
+  const versionNamesByTrack = {};
   let highest = 0;
 
   // 1) versionCodes live in each track's releases
@@ -43,6 +54,17 @@ try {
       byTrack[t.track] = codes.sort((a, b) => b - a);
       highest = Math.max(highest, ...codes);
     }
+    // Play names a release after its versionName, either "<versionName>" or
+    // "<versionCode> (<versionName>)". Pull the versionName out so callers can
+    // keep the marketing version moving forward (and in lockstep with iOS)
+    // instead of re-shipping an already-live name.
+    const names = (t.releases ?? [])
+      .map(r => {
+        const name = (r.name ?? "").trim();
+        return /\((\d+(?:\.\d+)+)\)$/.exec(name)?.[1] ?? (/^\d+(?:\.\d+)+$/.test(name) ? name : undefined);
+      })
+      .filter(Boolean);
+    if (names.length) versionNamesByTrack[t.track] = [...new Set(names)].sort(compareVersionsDesc);
   }
 
   // 2) bundles.list returns every uploaded .aab — a versionCode is reserved at
@@ -58,15 +80,18 @@ try {
   }
 
   if (json) {
-    console.log(JSON.stringify({ highestVersionCode: highest, byTrack, uploadedBundles }, null, 2));
+    console.log(JSON.stringify({ highestVersionCode: highest, byTrack, versionNamesByTrack, uploadedBundles }, null, 2));
   } else {
     console.log(`package:           ${packageName}`);
     console.log(`highest versionCode: ${highest || "(none — no releases or uploads yet)"}`);
     for (const [track, codes] of Object.entries(byTrack)) {
-      console.log(`  track ${track}: ${codes.join(", ")}`);
+      const names = versionNamesByTrack[track];
+      console.log(`  track ${track}: ${codes.join(", ")}${names ? `  (versionName ${names.join(", ")})` : ""}`);
     }
     if (uploadedBundles.length) console.log(`  uploaded bundles: ${uploadedBundles.join(", ")}`);
     console.log(`\nnext build: bump versionCode to a value greater than ${highest || 0}.`);
+    const prod = versionNamesByTrack.production?.[0];
+    if (prod) console.log(`production versionName: ${prod} (the next production release needs a higher versionName, equal to the iOS marketing version).`);
   }
   // Read-only — discard the edit so it never lingers / accidentally commits.
   if (editId) {

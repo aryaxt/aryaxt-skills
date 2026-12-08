@@ -61,10 +61,21 @@ settings:
 info:
   properties:
     CFBundleVersion: "1"              # bump this too — must match
-    CFBundleShortVersionString: "1.0" # marketing version — only bump on user-visible release
+    CFBundleShortVersionString: "1.0" # marketing version — see "Marketing version" below
 ```
 
-Use the `Edit` tool to increment `CURRENT_PROJECT_VERSION` and `CFBundleVersion` to the same new value (e.g. `"2"`). Do NOT bump `MARKETING_VERSION` / `CFBundleShortVersionString` unless the user explicitly asks for a new public version.
+Use the `Edit` tool to increment `CURRENT_PROJECT_VERSION` and `CFBundleVersion` to the same new value (e.g. `"2"`).
+
+**Marketing version (`MARKETING_VERSION` / `CFBundleShortVersionString`) — check it EVERY run, don't skip:**
+
+The app has ONE marketing version shared by iOS, Mac Catalyst and (in projects that have `android/`) Android (`android/app/build.gradle.kts` `versionName`). They must always be equal. Compare versions numerically per component (`1.11` > `1.9`), never as strings.
+
+1. Find the highest App Store version that is approved or live (`READY_FOR_DISTRIBUTION` / `READY_FOR_SALE`, `PROCESSING_FOR_DISTRIBUTION`, `PENDING_DEVELOPER_RELEASE`, `PENDING_APPLE_RELEASE`, `PROCESSING_FOR_APP_STORE`, `ACCEPTED`, `PREORDER_READY_FOR_SALE`, `REPLACED_WITH_NEW_VERSION`, `REMOVED_FROM_SALE`, `DEVELOPER_REMOVED_FROM_SALE`), from the "App Store versions" block of `scripts/asc-latest-build.mjs` in projects that have it, else App Store Connect. If the repo's marketing version is **less than or equal to** it, Apple has closed that TestFlight train and will reject the upload (altool **90062** / **90186**). Same if it's ≤ the Android production versionName (`play-latest-build.mjs`, Android projects only).
+2. If so, set it to one minor above the highest approved/live version (`1.11` → `1.12`) in **every** `MARKETING_VERSION` and `CFBundleShortVersionString` in `project.yml` (app + every extension, they must match or ASC rejects the upload) **and** `versionName` in `android/app/build.gradle.kts` (if the project has Android), in the same commit as the build bump. Say so in the commit message (`chore(ios): bump to <version> build <N>`).
+3. If the repo's iOS and Android versions differ, set both to the higher one before shipping.
+4. Safety net: if altool still returns 90062/90186 ("must contain a higher version than that of the previously approved version"), do step 2 now, pick a fresh build number (`<today>.<N+1>`, never reuse one already uploaded under any version), commit + push that bump, update `RELEASE_SHA`, then re-archive iOS **and** Mac and re-upload both.
+
+Never ship a store release whose version name repeats one already approved on that store, and never let the two platforms drift (Dec 2026: Android went to production as "1.9" while iOS was at 1.11 because `versionName` was never bumped).
 
 **Why both fields:** `project.yml` writes `CURRENT_PROJECT_VERSION` into build settings, but `Info.plist` is a separate file with its own `CFBundleVersion` literal. If they drift, App Store Connect rejects the upload with "CFBundleVersion mismatch".
 
@@ -77,7 +88,8 @@ cd ios && xcodegen generate
 Commit the bump on `main` and push to `origin` BEFORE archiving — this guarantees the shipped binary corresponds to a real commit on `origin/main` that you can tag in Step 7:
 
 ```bash
-git add ios/project.yml ios/$IOS_SCHEME.xcodeproj/project.pbxproj ios/$IOS_SCHEME/Resources/Info.plist
+git add ios/project.yml ios/$IOS_SCHEME.xcodeproj/project.pbxproj ios/*/Info.plist ios/*/Resources/Info.plist
+# + android/app/build.gradle.kts if the marketing version was bumped
 git commit -m "chore(ios): bump build to <N> for TestFlight"
 git push origin main
 ```

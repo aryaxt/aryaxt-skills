@@ -61,7 +61,7 @@ node "$SKILL_DIR/play-latest-build.mjs"
 ```
 
 **Versioning scheme — date-based, mirroring iOS:**
-- `versionName` mirrors the iOS `CFBundleShortVersionString` (e.g. `1.0`) — only bump on a user-visible release.
+- `versionName` is the app's single marketing version and MUST equal the iOS `CFBundleShortVersionString` (see "Marketing version" below).
 - `versionCode` is a strictly-increasing integer using `YYYYMMDD` × 10 + same-day-counter:
   - first build on 2026-06-01 → `202606010`
   - second build same day → `202606011`, etc.
@@ -73,16 +73,27 @@ Then edit `android/app/build.gradle.kts`:
 ```kotlin
 defaultConfig {
     versionCode = 202606010   // bump this
-    versionName = "1.0"        // marketing — only bump on user-visible release
+    versionName = "1.0"        // marketing — see "Marketing version" below
 }
 ```
 
-Use the `Edit` tool to set `versionCode` to the new value. Do NOT bump `versionName` unless the user explicitly asks for a new public version.
+Use the `Edit` tool to set `versionCode` to the new value.
+
+**Marketing version (`versionName`) — check it EVERY run, don't skip:**
+
+The app has ONE marketing version shared by Android and iOS/Mac (`ios/project.yml` `MARKETING_VERSION` / `CFBundleShortVersionString`). They must always be equal.
+
+1. `play-latest-build.mjs` prints the production versionName. Compare numerically per component (`1.11` > `1.9`). If the repo's `versionName` is not higher than it (or the same version is already approved on the App Store, see `scripts/asc-latest-build.mjs` "App Store versions" in projects that have it), set it to one minor above the highest version live on either store (`1.11` → `1.12`).
+2. Any bump goes to BOTH platforms in the same commit: `versionName` here plus every `MARKETING_VERSION` / `CFBundleShortVersionString` in `ios/project.yml` (then `xcodegen generate`).
+3. If `versionName` and the iOS version differ, set both to the higher one before shipping.
+
+Never promote to production under a versionName that's already live there, and never let the platforms drift (Dec 2026: Android went to production as "1.9" while iOS was at 1.11 because `versionName` was never bumped).
 
 Commit the bump on `main` and push to `origin` BEFORE building — this guarantees the shipped AAB corresponds to a real commit on `origin/main` that you can tag in Step 6:
 
 ```bash
 git add android/app/build.gradle.kts
+# + ios/project.yml ios/*.xcodeproj/project.pbxproj ios/*/Info.plist ios/*/Resources/Info.plist if the marketing version was bumped (say so in the message)
 git commit -m "chore(android): bump versionCode to <N> for Play internal track"
 git push origin main
 ```
